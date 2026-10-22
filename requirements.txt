@@ -1,0 +1,6 @@
+boto3==1.43.105
+delta-spark==3.3.3
+jupyterlab==4.6.4
+pandas==2.3.3
+pyspark==3.5.9
+pytest==9.1.1

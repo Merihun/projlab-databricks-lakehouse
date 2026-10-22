@@ -1,0 +1,74 @@
+# ProjLab: Lakehouse
+# Used by the dev container (.devcontainer/devcontainer.json) AND by plain `docker compose up`.
+# Credentials are local-only development defaults; override them in .env (never commit .env).
+#
+# Object storage is SeaweedFS, not MinIO: MinIO stopped publishing community Docker images in
+# October 2025 and archived its community repository in February 2026. See README.md.
+name: projlab-lakehouse
+
+services:
+  workspace:
+    build:
+      context: .
+      dockerfile: .devcontainer/Dockerfile
+    init: true
+    user: vscode
+    working_dir: /workspace
+    command: >-
+      jupyter lab --ip=0.0.0.0 --port=8888 --no-browser
+      --ServerApp.root_dir=/workspace --ServerApp.allow_remote_access=True
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      JUPYTER_TOKEN: ${JUPYTER_TOKEN:-projlab}
+      PYTHONPATH: /workspace/src
+      SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-2g}
+      S3_ENDPOINT_URL: http://seaweedfs:8333
+      S3_BUCKET: ${S3_BUCKET:-lakehouse}
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-projlab}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-projlab-local-secret}
+      AWS_REGION: us-east-1
+    volumes:
+      - .:/workspace:cached
+    ports:
+      - "127.0.0.1:${JUPYTER_PORT:-8888}:8888"
+      - "127.0.0.1:${SPARK_UI_PORT:-4040}:4040"
+    networks: [lab]
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8888/api')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.48
+    # `weed mini` runs master, volume, filer and the S3 gateway in one small process.
+    command: >-
+      mini -dir=/data -bucket=${S3_BUCKET:-lakehouse}
+      -master.telemetry=false -webdav=false -admin.ui=false
+      -s3.port.iceberg=0 -s3.port.lance=0
+    environment:
+      # SeaweedFS creates an admin identity from these; requests must be signed with them.
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-projlab}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-projlab-local-secret}
+    volumes:
+      - object-data:/data
+    networks: [lab]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    # Not published to your machine; use it from the workspace at http://seaweedfs:8333.
+
+volumes:
+  object-data:
+
+networks:
+  lab:
